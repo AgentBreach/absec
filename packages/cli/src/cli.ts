@@ -318,7 +318,7 @@ async function main() {
   }
 }
 
-const isDirect = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-if (isDirect) {
-  main();
-}
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(2);
+});
