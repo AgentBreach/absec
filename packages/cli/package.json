@@ -1,0 +1,37 @@
+{
+  "name": "@agentbreach/absec",
+  "version": "0.1.0",
+  "description": "Production CLI for web-app security gates: headers, OpenAPI, static rules, baselines, SARIF (by Agent Breach)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "absec": "./dist/cli.js"
+  },
+  "main": "./dist/cli.js",
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@agentbreach/absec-core": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AgentBreach/absec.git",
+    "directory": "packages/cli"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "absec-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @agentbreach/absec-core && npm run build -w @agentbreach/absec",
+    "test": "npm run test -w @agentbreach/absec-core && npm run test -w @agentbreach/absec",
+    "lint": "npm run build"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

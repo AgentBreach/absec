@@ -1,0 +1,47 @@
+{
+  "name": "@agentbreach/absec-core",
+  "version": "0.1.0",
+  "description": "Shared web-app security rules engine for absec CLI, MCP, and assert (by Agent Breach)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AgentBreach/absec.git",
+    "directory": "packages/core"
+  },
+  "keywords": [
+    "security",
+    "owasp",
+    "headers",
+    "openapi",
+    "sarif",
+    "agentbreach",
+    "absec"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}
