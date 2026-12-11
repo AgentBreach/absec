@@ -1,0 +1,241 @@
+# absec SAST rule pack for Python.
+# Copyright Agent Breach. Licensed under Apache-2.0 (see LICENSE).
+# Original rules written for absec. Runs on opengrep or the Semgrep CE engine.
+rules:
+  - id: absec-py-subprocess-shell
+    languages: [python]
+    severity: ERROR
+    message: subprocess called with shell=True and a non-constant command.
+    metadata:
+      absec_id: ABSEC-SAST-PY-001
+      absec_severity: high
+      title: OS command through a shell
+      cwe: CWE-78
+      fix: Pass an argument list with shell=False and validate inputs against an allowlist.
+    patterns:
+      - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+      - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+
+  - id: absec-py-os-system
+    languages: [python]
+    severity: ERROR
+    message: os.system / os.popen with a non-constant command.
+    metadata:
+      absec_id: ABSEC-SAST-PY-002
+      absec_severity: high
+      title: OS command from dynamic string
+      cwe: CWE-78
+      fix: Use subprocess.run with an argument list and no shell.
+    patterns:
+      - pattern-either:
+          - pattern: os.system($X)
+          - pattern: os.popen($X, ...)
+      - pattern-not: os.system("...")
+      - pattern-not: os.popen("...", ...)
+
+  - id: absec-py-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: eval/exec with a non-constant argument.
+    metadata:
+      absec_id: ABSEC-SAST-PY-003
+      absec_severity: high
+      title: Dynamic code evaluation
+      cwe: CWE-95
+      fix: Use ast.literal_eval for literals or map inputs to a fixed set of functions.
+    patterns:
+      - pattern-either:
+          - pattern: eval($X, ...)
+          - pattern: exec($X, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+
+  - id: absec-py-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Deserialisation with pickle/dill/marshal can execute code from untrusted data.
+    metadata:
+      absec_id: ABSEC-SAST-PY-004
+      absec_severity: high
+      title: Unsafe deserialisation
+      cwe: CWE-502
+      fix: Use JSON or another data-only format for anything that can come from outside the process.
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: cPickle.loads(...)
+      - pattern: dill.loads(...)
+      - pattern: marshal.loads(...)
+      - pattern: shelve.open(...)
+
+  - id: absec-py-yaml-unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: yaml.load without a safe loader can construct arbitrary objects.
+    metadata:
+      absec_id: ABSEC-SAST-PY-005
+      absec_severity: high
+      title: Unsafe YAML load
+      cwe: CWE-502
+      fix: Use yaml.safe_load or Loader=yaml.SafeLoader.
+    pattern-either:
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+      - pattern: yaml.unsafe_load(...)
+
+  - id: absec-py-sql-string-building
+    languages: [python]
+    severity: ERROR
+    message: SQL executed from an f-string, %-format, .format() or concatenation instead of bound parameters.
+    metadata:
+      absec_id: ABSEC-SAST-PY-006
+      absec_severity: high
+      title: SQL query built from dynamic strings
+      cwe: CWE-89
+      fix: Pass parameters separately (cursor.execute(sql, params)) or use the ORM query builder.
+    pattern-either:
+      - pattern: $C.execute(f"...", ...)
+      - pattern: $C.execute("..." % $X, ...)
+      - pattern: $C.execute("...".format(...), ...)
+      - pattern: $C.execute("..." + $X, ...)
+      - pattern: $C.executemany(f"...", ...)
+      - pattern: text(f"...")
+      - pattern: $M.objects.raw(f"...", ...)
+      - pattern: $M.objects.raw("..." % $X, ...)
+
+  - id: absec-py-tls-verification-disabled
+    languages: [python]
+    severity: WARNING
+    message: HTTP client called with TLS certificate verification disabled.
+    metadata:
+      absec_id: ABSEC-SAST-PY-007
+      absec_severity: medium
+      title: TLS certificate verification disabled
+      cwe: CWE-295
+      fix: Remove verify=False; point verify at a CA bundle for private certificates.
+    pattern-either:
+      - pattern: requests.$M(..., verify=False, ...)
+      - pattern: httpx.$M(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+
+  - id: absec-py-flask-debug
+    languages: [python]
+    severity: WARNING
+    message: Flask app run with debug=True exposes the interactive debugger.
+    metadata:
+      absec_id: ABSEC-SAST-PY-008
+      absec_severity: medium
+      title: Debug mode enabled
+      cwe: CWE-489
+      fix: Drive debug from an environment variable that is off in production.
+    pattern: $APP.run(..., debug=True, ...)
+
+  - id: absec-py-jwt-signature-not-verified
+    languages: [python]
+    severity: ERROR
+    message: JWT decoded without verifying its signature.
+    metadata:
+      absec_id: ABSEC-SAST-PY-009
+      absec_severity: critical
+      title: JWT signature not verified
+      cwe: CWE-347
+      fix: Always verify the signature with an explicit algorithms list.
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+
+  - id: absec-py-weak-password-hash
+    languages: [python]
+    severity: ERROR
+    message: Password hashed with a fast, broken hash (MD5/SHA-1).
+    metadata:
+      absec_id: ABSEC-SAST-PY-010
+      absec_severity: high
+      title: Weak password hashing
+      cwe: CWE-916
+      fix: Hash passwords with argon2id, scrypt or bcrypt (for example passlib or argon2-cffi).
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(<... $PW ...>, ...)
+          - pattern: hashlib.sha1(<... $PW ...>, ...)
+      - metavariable-regex:
+          metavariable: $PW
+          regex: (?i).*(password|passwd|pwd).*
+
+  - id: absec-py-insecure-random-secret
+    languages: [python]
+    severity: WARNING
+    message: The random module used to generate a security-sensitive value.
+    metadata:
+      absec_id: ABSEC-SAST-PY-011
+      absec_severity: medium
+      title: Insecure randomness for secrets
+      cwe: CWE-338
+      fix: Use the secrets module (secrets.token_urlsafe, secrets.choice).
+    patterns:
+      - pattern: $V = <... random.$F(...) ...>
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i).*(token|secret|password|passwd|nonce|otp|salt|session|api_key|apikey|reset|invite|code).*
+
+  - id: absec-py-hardcoded-secret-key
+    languages: [python]
+    severity: ERROR
+    message: Framework secret key is hard-coded.
+    metadata:
+      absec_id: ABSEC-SAST-PY-012
+      absec_severity: high
+      title: Hard-coded framework secret key
+      cwe: CWE-798
+      fix: Read SECRET_KEY from the environment or a secret manager and rotate the exposed value.
+    pattern-either:
+      - pattern: SECRET_KEY = "..."
+      - pattern: $APP.secret_key = "..."
+      - pattern: $APP.config["SECRET_KEY"] = "..."
+      - pattern: $APP.config["JWT_SECRET_KEY"] = "..."
+
+  - id: absec-py-unsafe-markup
+    languages: [python]
+    severity: WARNING
+    message: Non-constant value marked as safe HTML.
+    metadata:
+      absec_id: ABSEC-SAST-PY-013
+      absec_severity: medium
+      title: HTML marked safe without escaping
+      cwe: CWE-79
+      fix: Let the template engine escape the value, or build HTML with format_html / escape.
+    patterns:
+      - pattern-either:
+          - pattern: mark_safe($X)
+          - pattern: Markup($X)
+      - pattern-not: mark_safe("...")
+      - pattern-not: Markup("...")
+
+  - id: absec-py-cors-any-origin-with-credentials
+    languages: [python]
+    severity: WARNING
+    message: CORS allows any origin while allowing credentials.
+    metadata:
+      absec_id: ABSEC-SAST-PY-014
+      absec_severity: medium
+      title: Permissive CORS with credentials
+      cwe: CWE-942
+      fix: List the trusted origins explicitly when credentials are allowed.
+    patterns:
+      - pattern: $APP.add_middleware(CORSMiddleware, ..., allow_credentials=True, ...)
+      - pattern: $APP.add_middleware(CORSMiddleware, ..., allow_origins=["*"], ...)
+
+  - id: absec-py-tempfile-mktemp
+    languages: [python]
+    severity: INFO
+    message: tempfile.mktemp is race-prone.
+    metadata:
+      absec_id: ABSEC-SAST-PY-015
+      absec_severity: low
+      title: Insecure temporary file
+      cwe: CWE-377
+      fix: Use tempfile.mkstemp or NamedTemporaryFile.
+    pattern: tempfile.mktemp(...)

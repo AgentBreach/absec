@@ -5,8 +5,9 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @agentbreach/absec-core && npm run build -w @agentbreach/absec",
-    "test": "npm run test -w @agentbreach/absec-core && npm run test -w @agentbreach/absec",
+    "build": "npm run build -w @agentbreach/absec-core && npm run build -w @agentbreach/absec && npm run build -w @agentbreach/absec-mcp",
+    "test": "npm run build && npm run test -w @agentbreach/absec-core && npm run test -w @agentbreach/absec && npm run test -w @agentbreach/absec-mcp",
+    "test:rules": "semgrep --test --metrics=off --config packages/core/rules/sast packages/core/test/sast",
     "lint": "npm run build"
   },
   "engines": {

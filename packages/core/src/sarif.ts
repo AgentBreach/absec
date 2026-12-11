@@ -16,6 +16,7 @@ export function toSarif(findings: Finding[], toolName = "absec"): object {
           driver: {
             name: toolName,
             informationUri: "https://github.com/AgentBreach/absec",
+            version: "0.2.0",
             rules: [...rulesMap.values()].map((f) => ({
               id: f.ruleId,
               name: f.title,
@@ -23,7 +24,7 @@ export function toSarif(findings: Finding[], toolName = "absec"): object {
               fullDescription: { text: f.message },
               help: { text: f.fix ?? f.message },
               properties: {
-                tags: [f.pack, f.cwe].filter(Boolean),
+                tags: [f.pack, f.cwe, f.engine ?? "absec", f.proof ? "needs-runtime-proof" : undefined].filter(Boolean),
                 "security-severity": securitySeverity(f.severity),
               },
               defaultConfiguration: {
@@ -36,6 +37,12 @@ export function toSarif(findings: Finding[], toolName = "absec"): object {
           ruleId: f.ruleId,
           level: sarifLevel(f.severity),
           message: { text: f.message },
+          properties: {
+            engine: f.engine ?? "absec",
+            ...(f.tool ? { tool: f.tool } : {}),
+            ...(f.proof ? { proof: f.proof } : {}),
+            ...(f.dependency ? { dependency: f.dependency } : {}),
+          },
           locations: [
             {
               physicalLocation: {

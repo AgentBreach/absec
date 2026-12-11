@@ -1,5 +1,7 @@
 import type { Finding } from "./types.js";
 import { parseInlineIgnores } from "./types.js";
+import { redactSecret } from "./redact.js";
+import { analyzeRoutes, type ProjectContext } from "./routes.js";
 
 const SECRET_PATTERNS: { id: string; title: string; re: RegExp; cwe: string }[] = [
   {
@@ -26,7 +28,11 @@ function lineOf(text: string, index: number): number {
   return text.slice(0, index).split(/\r?\n/).length;
 }
 
-export function analyzeText(text: string, file = "<text>"): Finding[] {
+export function analyzeText(
+  text: string,
+  file = "<text>",
+  ctx: ProjectContext = {},
+): Finding[] {
   const ignores = parseInlineIgnores(text);
   const findings: Finding[] = [];
 
@@ -44,7 +50,7 @@ export function analyzeText(text: string, file = "<text>"): Finding[] {
         cwe: pat.cwe,
         file,
         line: lineOf(text, m.index),
-        snippet: redact(m[0]),
+        snippet: redactSecret(m[0]),
         fix: "Remove the secret from source; load from a secret manager or environment at runtime.",
       });
     }
@@ -91,7 +97,7 @@ export function analyzeText(text: string, file = "<text>"): Finding[] {
     }
   }
 
-  // Next.js headers config smell — missing CSP in next.config
+  // Next.js headers config smell: missing CSP in next.config
   if (
     !ignores.has("ABSEC-HDR-010") &&
     /next\.config\.(js|mjs|ts)/i.test(file) &&
@@ -110,8 +116,19 @@ export function analyzeText(text: string, file = "<text>"): Finding[] {
     });
   }
 
-  // Authz hint: params.id used without obvious ownership check nearby
-  if (!ignores.has("ABSEC-AUTHZ-001")) {
+  // Route-aware proof-candidate rules (BOLA, mass assignment, SSRF, ...).
+  const routeResult = analyzeRoutes(text, file, ctx);
+  for (const f of routeResult.findings) {
+    if (!ignores.has(f.ruleId)) findings.push(f);
+  }
+
+  // Authz hint: params.id used without obvious ownership check nearby.
+  // Only when no route handler was recognised: ABSEC-BOLA-001 supersedes it.
+  // Client components and Next.js pages read params for rendering, not data access.
+  const clientOnly =
+    /^\s*(?:\/\/[^\n]*\n\s*)*['"]use client['"]/.test(text) ||
+    /(?:^|[/\\])(?:page|layout|loading|error|not-found)\.[jt]sx?$|-client\.[jt]sx?$/.test(file);
+  if (!ignores.has("ABSEC-AUTHZ-001") && routeResult.routes === 0 && !clientOnly) {
     const paramId = /(?:req\.params\.id|params\.id|request\.params\[['\"]id['\"]\])/g;
     let m: RegExpExecArray | null;
     while ((m = paramId.exec(text))) {
@@ -133,6 +150,13 @@ export function analyzeText(text: string, file = "<text>"): Finding[] {
           line: lineOf(text, m.index),
           snippet: m[0],
           fix: "Verify the authenticated user owns or may access the resource before returning it (see absec-assert expectNoIdor / expectAccessMatrix).",
+          proof: {
+            needs_runtime_proof: true,
+            class: "bola",
+            route: "unknown (route not recognised in this file)",
+            plan_scan_request:
+              "Check the routes served by this code for broken object level authorization (BOLA/IDOR): as one user, request objects that belong to another user by changing the id, and confirm whether data is returned or changed.",
+          },
         });
         break; // one per file to keep FP low
       }
@@ -142,7 +166,3 @@ export function analyzeText(text: string, file = "<text>"): Finding[] {
   return findings;
 }
 
-function redact(s: string): string {
-  if (s.length <= 8) return "***";
-  return `${s.slice(0, 4)}…${s.slice(-2)}`;
-}

@@ -1,6 +1,36 @@
 # Changelog
 
-## 0.1.0 — 2026-07-29
+## 0.2.0 (unreleased)
 
-- Initial production release of `@agentbreach/absec-core` and `@agentbreach/absec` CLI.
+Local code scanning with multiple engines, and proof candidates for runtime testing.
+
+### Added
+
+- Engine orchestration in `@agentbreach/absec-core` (`scan()`): built-in rules plus gitleaks (secrets), osv-scanner (dependencies) and opengrep or the Semgrep CE engine (SAST). Each external engine is optional; a missing binary is reported as `not_assessed` with an install hint, never as a pass.
+- Per-engine coverage (`assessed`, `not_assessed`, `not_applicable`, files scanned and skipped, tool version) in the CLI, SARIF and MCP responses.
+- Bundled absec SAST rule pack (29 original Apache-2.0 rules for JavaScript/TypeScript and Python) with annotated test fixtures. Runs from a local path only; never uses Semgrep Registry rules.
+- Proof-candidate rules for Express-style routers, Next.js (App Router and Pages API), FastAPI, Flask and Django: `ABSEC-BOLA-001`, `ABSEC-MASS-001`, `ABSEC-SSRF-001`, `ABSEC-REDIR-001`, `ABSEC-PATH-001`, `ABSEC-AUTH-001`. Findings are marked "Suspected, not confirmed" and carry `proof: { needs_runtime_proof, class, route, plan_scan_request }` for the Agent Breach `plan_scan` tool.
+- Unified finding fields: `engine`, `tool`, `proof`, `dependency`.
+- CLI: `absec engines`, `check --engines`, `--require-engines` (exit 3), `--offline`, `--format report`, `--version`; Python files are now checked.
+- `@agentbreach/absec-mcp` now lives in this repository (`packages/mcp`) and ships with the same version as the CLI and core.
+
+### Changed
+
+- `review_diff`, `review_file` and `review_paths` run every engine and return `coverage`, `not_assessed` and `proof_candidates` next to the existing `count` and `findings`. Tool names and existing arguments are unchanged; `engines` is a new optional argument.
+- `review_paths` scans the whole workspace instead of the first 40 files; caps and skipped files are reported in coverage.
+- `review_diff` includes renamed files, and untracked files in `all` mode.
+- `ABSEC-AUTHZ-001` only fires when no route handler is recognised in the file (route-aware `ABSEC-BOLA-001` supersedes it) and is skipped in client components and Next.js pages. It now carries a `bola` proof hint.
+- Snippets from every engine pass through one redaction step.
+- The rule catalog now lists every rule absec can emit.
+
+### Security
+
+- MCP sandbox: workspace containment uses path relations instead of string prefixes (a sibling folder sharing the root prefix is refused), symlinks that resolve outside the workspace are refused, and a `workspace` argument must stay inside `ABSEC_WORKSPACE` when it is set.
+- More secret-like file names are refused (`.env.*`, `.npmrc`, `.netrc`, SSH keys, keystores).
+- External engines run without a shell, with output caps and timeouts.
+- The pre-commit hook no longer scans the whole repository when nothing is staged.
+
+## 0.1.0 (2026-07-29)
+
+- Initial release of `@agentbreach/absec-core` and `@agentbreach/absec` CLI.
 - Headers, OpenAPI, static check, baselines, SARIF, hooks, and GitHub Action.

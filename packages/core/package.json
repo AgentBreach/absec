@@ -1,7 +1,7 @@
 {
   "name": "@agentbreach/absec-core",
-  "version": "0.1.0",
-  "description": "Shared web-app security rules engine for absec CLI, MCP, and assert (by Agent Breach)",
+  "version": "0.2.0",
+  "description": "Local code security engine for absec: built-in rules, proof-candidate route rules, and orchestration of gitleaks, osv-scanner and opengrep/semgrep (by Agent Breach)",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -14,11 +14,12 @@
   },
   "files": [
     "dist",
+    "rules",
     "LICENSE",
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "prepublishOnly": "npm run build"
   },
@@ -34,7 +35,16 @@
     "openapi",
     "sarif",
     "agentbreach",
-    "absec"
+    "absec",
+    "sast",
+    "secrets",
+    "sca",
+    "gitleaks",
+    "osv-scanner",
+    "opengrep",
+    "semgrep",
+    "bola",
+    "ssrf"
   ],
   "engines": {
     "node": ">=20"
@@ -43,5 +53,8 @@
     "@types/node": "^22.13.10",
     "typescript": "^5.8.2",
     "vitest": "^3.0.9"
+  },
+  "dependencies": {
+    "yaml": "^2.6.1"
   }
 }

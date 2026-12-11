@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.tsbuildinfo
 .absec-baseline.json
+.test-tmp/

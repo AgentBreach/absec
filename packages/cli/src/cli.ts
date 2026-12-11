@@ -1,36 +1,52 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
-import { resolve, join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from "node:fs";
+import { resolve, relative, sep } from "node:path";
 import {
+  ALL_ENGINES,
   analyzeHeaders,
   analyzeOpenApi,
-  analyzeText,
   applyBaseline,
+  findBinary,
   fingerprint,
+  GITLEAKS_INSTALL_HINT,
   loadBaseline,
   loadConfig,
+  OSV_INSTALL_HINT,
+  SAST_INSTALL_HINT,
+  scan,
   severityAtLeast,
   toSarif,
+  walkWorkspace,
+  type EngineCoverage,
+  type EngineId,
   type Finding,
   type Severity,
   type BaselineFile,
   DEFAULT_CONFIG,
 } from "@agentbreach/absec-core";
 
-type Format = "text" | "json" | "sarif";
+const VERSION = "0.2.0";
+
+type Format = "text" | "json" | "sarif" | "report";
 
 function usage(): never {
-  console.log(`absec — web-app security gates by Agent Breach
+  console.log(`absec ${VERSION}: local code security checks by Agent Breach
 
 Usage:
+  absec check [paths...] [--engines absec,gitleaks,osv-scanner,sast] [--offline]
+              [--require-engines] [--format text|json|sarif|report] [--fail-on medium] [--baseline file]
+  absec engines                      Show which engine binaries are installed
   absec init
   absec headers <url> [--allow-remote] [--format text|json|sarif] [--fail-on medium]
   absec openapi <file> [--format ...] [--fail-on ...]
-  absec check [paths...] [--format ...] [--fail-on ...]
   absec baseline create|verify [--path .absec-baseline.json] [paths...]
   absec hook install
-  absec --help
+  absec --help | --version
+
+Engines: absec (built-in rules and proof candidates), gitleaks (secrets),
+osv-scanner (dependencies), sast (opengrep or semgrep CE with the bundled absec rules).
+A missing engine is reported as not_assessed with an install hint; it never passes silently.
+--require-engines exits 3 when any requested engine was not assessed.
 
 Safety: headers only allows localhost/127.0.0.1/[::1] unless --allow-remote.
 No Agent Breach account required. Telemetry off by default.
@@ -67,7 +83,24 @@ function isLocalUrl(urlStr: string): boolean {
   }
 }
 
-function printFindings(findings: Finding[], format: Format) {
+function printCoverage(coverage: EngineCoverage[], format: Format) {
+  const lines = coverage.map((c) => {
+    const head = `  ${c.engine.padEnd(12)} ${c.status.padEnd(15)}${c.tool ? ` ${c.tool}` : ""}`;
+    const tail = c.status === "assessed" ? `, ${c.findings} finding(s)${c.reason ? ` (${c.reason})` : ""}` : c.reason ? `: ${c.reason}` : "";
+    const hint = c.installHint ? `\n      install: ${c.installHint}` : "";
+    return `${head}${tail}${hint}`;
+  });
+  const text = `Engine coverage:\n${lines.join("\n")}\n`;
+  // Machine formats keep stdout clean; coverage goes to stderr.
+  if (format === "text") console.log(text);
+  else console.error(text);
+}
+
+function printFindings(findings: Finding[], format: Format, coverage: EngineCoverage[] = []) {
+  if (format === "report") {
+    console.log(JSON.stringify({ version: VERSION, coverage, findings }, null, 2));
+    return;
+  }
   if (format === "json") {
     console.log(JSON.stringify(findings, null, 2));
     return;
@@ -86,6 +119,7 @@ function printFindings(findings: Finding[], format: Format) {
     if (loc) console.log(`  at ${loc}`);
     console.log(`  ${f.message}`);
     if (f.fix) console.log(`  fix: ${f.fix}`);
+    if (f.proof) console.log(`  needs runtime proof (${f.proof.class}): ${f.proof.plan_scan_request}`);
     console.log("");
   }
 }
@@ -95,38 +129,35 @@ function gate(findings: Finding[], failOn: Severity): number {
   return hit ? 1 : 0;
 }
 
-function walkFiles(root: string, ignoreGlobs: string[]): string[] {
+function toPosix(p: string): string {
+  return p.split(sep).join("/");
+}
+
+/** Expand CLI path arguments into workspace-relative files (undefined = whole workspace). */
+function resolveTargets(paths: string[]): string[] | undefined {
+  if (!paths.length || (paths.length === 1 && resolve(paths[0]) === process.cwd())) return undefined;
+  const cfg = loadConfig();
   const out: string[] = [];
-  const ignore = ignoreGlobs.map((g) => g.replace(/^\*\*\//, "").replace(/\/\*\*$/, ""));
-  function skip(p: string): boolean {
-    const rel = relative(process.cwd(), p).replace(/\\/g, "/");
-    return ignore.some((ig) => rel.includes(ig.replace(/\*\*/g, "").replace(/\*/g, "")));
+  for (const p of paths) {
+    const abs = resolve(p);
+    if (!existsSync(abs)) continue;
+    if (statSync(abs).isDirectory()) {
+      for (const f of walkWorkspace(abs, cfg).files) out.push(toPosix(relative(process.cwd(), resolve(abs, f))));
+    } else out.push(toPosix(relative(process.cwd(), abs)));
   }
-  function walk(dir: string) {
-    if (skip(dir)) return;
-    let entries: string[];
-    try {
-      entries = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of entries) {
-      const p = join(dir, name);
-      if (skip(p)) continue;
-      let st;
-      try {
-        st = statSync(p);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) walk(p);
-      else if (/\.(ts|tsx|js|jsx|mjs|cjs|json)$/i.test(name)) out.push(p);
-    }
-  }
-  const st = statSync(root);
-  if (st.isFile()) return [root];
-  walk(root);
   return out;
+}
+
+function parseEngines(flags: Map<string, string | boolean>): EngineId[] | undefined {
+  const raw = flags.get("engines");
+  if (typeof raw !== "string") return undefined;
+  const list = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  const bad = list.filter((e) => !(ALL_ENGINES as string[]).includes(e));
+  if (bad.length) {
+    console.error(`Unknown engine(s): ${bad.join(", ")}. Valid: ${ALL_ENGINES.join(", ")}`);
+    process.exit(2);
+  }
+  return list as EngineId[];
 }
 
 async function cmdHeaders(url: string, flags: Map<string, string | boolean>) {
@@ -157,23 +188,18 @@ function cmdOpenapi(file: string, flags: Map<string, string | boolean>) {
   process.exit(gate(findings, failOn));
 }
 
-function collectCheckFindings(paths: string[]): Finding[] {
-  const cfg = loadConfig();
-  const roots = paths.length ? paths : ["."];
-  const findings: Finding[] = [];
-  for (const root of roots) {
-    const abs = resolve(root);
-    for (const file of walkFiles(abs, cfg.ignorePaths)) {
-      const text = readFileSync(file, "utf8");
-      findings.push(...analyzeText(text, relative(process.cwd(), file) || file));
-    }
-  }
-  const disabled = new Set(cfg.disabledRules.map((r) => r.toUpperCase()));
-  return findings.filter((f) => !disabled.has(f.ruleId));
+async function collectCheck(paths: string[], flags: Map<string, string | boolean>) {
+  const files = resolveTargets(paths);
+  return scan({
+    root: process.cwd(),
+    files,
+    engines: parseEngines(flags),
+    offline: flags.get("offline") === true ? true : undefined,
+  });
 }
 
-function cmdCheck(paths: string[], flags: Map<string, string | boolean>) {
-  const findings = collectCheckFindings(paths);
+async function cmdCheck(paths: string[], flags: Map<string, string | boolean>) {
+  const { findings, coverage } = await collectCheck(paths, flags);
   const format = (flags.get("format") as Format) || "text";
   const baselinePath = (flags.get("baseline") as string) || loadConfig().baselinePath;
   let novel = findings;
@@ -183,14 +209,34 @@ function cmdCheck(paths: string[], flags: Map<string, string | boolean>) {
     novel = applied.novel as Finding[];
     if (format === "text") console.log(`Baseline suppressed ${applied.suppressed} finding(s).`);
   }
-  printFindings(novel, format);
+  if (format !== "report") printCoverage(coverage, format);
+  printFindings(novel, format, coverage);
   const failOn = (flags.get("fail-on") as Severity) || loadConfig().severityThreshold;
+  const missing = coverage.filter((c) => c.status === "not_assessed");
+  if (flags.get("require-engines") && missing.length) {
+    console.error(`Not assessed: ${missing.map((c) => c.engine).join(", ")} (--require-engines).`);
+    process.exit(3);
+  }
   process.exit(gate(novel, failOn));
 }
 
-function cmdBaseline(mode: string, paths: string[], flags: Map<string, string | boolean>) {
+function cmdEngines() {
+  const rows: [string, string | null, string][] = [
+    ["absec", "built-in", "Built-in rules and proof candidates (always available)."],
+    ["gitleaks", findBinary(["gitleaks"], process.env.ABSEC_GITLEAKS_BIN), GITLEAKS_INSTALL_HINT],
+    ["osv-scanner", findBinary(["osv-scanner"], process.env.ABSEC_OSV_BIN), OSV_INSTALL_HINT],
+    ["sast", findBinary(["opengrep", "semgrep"], process.env.ABSEC_SAST_BIN), SAST_INSTALL_HINT],
+  ];
+  for (const [name, bin, hint] of rows) {
+    console.log(`${name.padEnd(12)} ${bin ? `installed (${bin})` : "MISSING"}`);
+    if (!bin) console.log(`             ${hint}`);
+  }
+  process.exit(0);
+}
+
+async function cmdBaseline(mode: string, paths: string[], flags: Map<string, string | boolean>) {
   const path = resolve((flags.get("path") as string) || ".absec-baseline.json");
-  const findings = collectCheckFindings(paths);
+  const { findings } = await collectCheck(paths, flags);
   if (mode === "create") {
     const bl: BaselineFile = {
       version: 1,
@@ -198,7 +244,7 @@ function cmdBaseline(mode: string, paths: string[], flags: Map<string, string | 
       fingerprints: findings.map((f) => fingerprint(f)),
     };
     writeFileSync(path, JSON.stringify(bl, null, 2));
-    console.log(`Wrote baseline with ${bl.fingerprints.length} fingerprint(s) → ${path}`);
+    console.log(`Wrote baseline with ${bl.fingerprints.length} fingerprint(s) to ${path}`);
     process.exit(0);
   }
   if (mode === "verify") {
@@ -248,8 +294,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npx --yes @agentbreach/absec@0.1.0 check --format sarif > absec.sarif || true
-      - run: npx --yes @agentbreach/absec@0.1.0 check --fail-on medium
+      - run: npx --yes @agentbreach/absec@0.2.0 check --format sarif > absec.sarif || true
+      - run: npx --yes @agentbreach/absec@0.2.0 check --fail-on medium
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:
@@ -270,8 +316,10 @@ function cmdHookInstall() {
   mkdirSync(hookDir, { recursive: true });
   const preCommit = resolve(hookDir, "pre-commit");
   const script = `#!/bin/sh
-# absec pre-commit — by Agent Breach
-npx --no-install absec check $(git diff --cached --name-only --diff-filter=ACM | tr '\\n' ' ') --fail-on medium
+# absec pre-commit (by Agent Breach)
+FILES=$(git diff --cached --name-only --diff-filter=ACM | tr '\\n' ' ')
+[ -z "$FILES" ] && exit 0
+npx --no-install absec check $FILES --fail-on medium
 `;
   writeFileSync(preCommit, script, { mode: 0o755 });
   console.log("Installed .git/hooks/pre-commit");
@@ -280,6 +328,10 @@ npx --no-install absec check $(git diff --cached --name-only --diff-filter=ACM |
 
 async function main() {
   const { flags, positional } = parseArgs(process.argv);
+  if (flags.get("version")) {
+    console.log(VERSION);
+    process.exit(0);
+  }
   if (flags.get("help") || positional.length === 0) usage();
   const cmd = positional[0];
   try {
@@ -298,8 +350,9 @@ async function main() {
       }
       return cmdOpenapi(positional[1], flags);
     }
-    if (cmd === "check") return cmdCheck(positional.slice(1), flags);
-    if (cmd === "baseline") return cmdBaseline(positional[1] || "", positional.slice(2), flags);
+    if (cmd === "check") return await cmdCheck(positional.slice(1), flags);
+    if (cmd === "engines") return cmdEngines();
+    if (cmd === "baseline") return await cmdBaseline(positional[1] || "", positional.slice(2), flags);
     if (cmd === "hook") {
       if (positional[1] === "install") return cmdHookInstall();
       console.error("absec hook install");
@@ -308,7 +361,7 @@ async function main() {
     if (cmd === "sarif") {
       // alias: absec sarif == check --format sarif
       flags.set("format", "sarif");
-      return cmdCheck(positional.slice(1), flags);
+      return await cmdCheck(positional.slice(1), flags);
     }
     console.error(`Unknown command: ${cmd}`);
     usage();

@@ -17,6 +17,14 @@ inputs:
     description: Optional OpenAPI file to lint
     required: false
     default: ""
+  engines:
+    description: Comma-separated engines (absec,gitleaks,osv-scanner,sast). Empty means all.
+    required: false
+    default: ""
+  require-engines:
+    description: Fail (exit 3) when a requested engine could not run
+    required: false
+    default: "false"
   allow-remote:
     description: Unused for check; reserved for headers jobs
     required: false
@@ -35,7 +43,10 @@ runs:
         if [ -n "${{ inputs.baseline }}" ]; then
           ARGS="$ARGS --baseline ${{ inputs.baseline }}"
         fi
-        npx --yes @agentbreach/absec@0.1.0 check $ARGS --format sarif > absec.sarif || true
+        if [ -n "${{ inputs.engines }}" ]; then
+          ARGS="$ARGS --engines ${{ inputs.engines }}"
+        fi
+        npx --yes @agentbreach/absec@0.2.0 check $ARGS --format sarif > absec.sarif || true
     - name: Gate
       shell: bash
       run: |
@@ -43,9 +54,15 @@ runs:
         if [ -n "${{ inputs.baseline }}" ]; then
           ARGS="$ARGS --baseline ${{ inputs.baseline }}"
         fi
-        npx --yes @agentbreach/absec@0.1.0 check $ARGS --fail-on ${{ inputs.fail-on }}
+        if [ -n "${{ inputs.engines }}" ]; then
+          ARGS="$ARGS --engines ${{ inputs.engines }}"
+        fi
+        if [ "${{ inputs.require-engines }}" = "true" ]; then
+          ARGS="$ARGS --require-engines"
+        fi
+        npx --yes @agentbreach/absec@0.2.0 check $ARGS --fail-on ${{ inputs.fail-on }}
         if [ -n "${{ inputs.openapi-path }}" ]; then
-          npx --yes @agentbreach/absec@0.1.0 openapi "${{ inputs.openapi-path }}" --fail-on ${{ inputs.fail-on }}
+          npx --yes @agentbreach/absec@0.2.0 openapi "${{ inputs.openapi-path }}" --fail-on ${{ inputs.fail-on }}
         fi
     - name: Upload SARIF
       if: always()
