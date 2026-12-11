@@ -13,8 +13,8 @@ jobs:
       matrix:
         node: ["20", "22", "24"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
@@ -26,11 +26,11 @@ jobs:
   engines:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "stable"
       - name: Install gitleaks and osv-scanner
@@ -38,38 +38,20 @@ jobs:
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
           go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Install opengrep
+      - name: Install opengrep (pinned release, checksum verified)
+        env:
+          OPENGREP_VERSION: v2.1.0
+          OPENGREP_SHA256: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
         run: |
-          curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash
-          echo "$HOME/.opengrep/cli/latest" >> "$GITHUB_PATH"
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/opengrep"
+          curl -fsSL -o "$RUNNER_TEMP/opengrep/opengrep" "https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/opengrep_linux_x86"
+          echo "${OPENGREP_SHA256}  $RUNNER_TEMP/opengrep/opengrep" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/opengrep/opengrep"
+          echo "$RUNNER_TEMP/opengrep" >> "$GITHUB_PATH"
       - run: npm ci
       - name: Engine availability
         run: npm run build && node packages/cli/dist/cli.js engines
       - name: Rule pack tests (opengrep --test)
         run: opengrep scan --test --config packages/core/rules/sast packages/core/test/sast
       - run: npm test
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, engines]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          registry-url: https://registry.npmjs.org
-      - run: npm ci
-      - run: npm run build
-      - run: npm publish -w @agentbreach/absec-core --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm publish -w @agentbreach/absec --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm publish -w @agentbreach/absec-mcp --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

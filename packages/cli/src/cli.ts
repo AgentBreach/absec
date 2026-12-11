@@ -16,7 +16,9 @@ import {
   scan,
   severityAtLeast,
   toSarif,
+  analyzeSetCookie,
   walkWorkspace,
+  redactFindings,
   type EngineCoverage,
   type EngineId,
   type Finding,
@@ -49,7 +51,7 @@ A missing engine is reported as not_assessed with an install hint; it never pass
 --require-engines exits 3 when any requested engine was not assessed.
 
 Safety: headers only allows localhost/127.0.0.1/[::1] unless --allow-remote.
-No Agent Breach account required. Telemetry off by default.
+No Agent Breach account required. No telemetry.
 `);
   process.exit(0);
 }
@@ -86,7 +88,7 @@ function isLocalUrl(urlStr: string): boolean {
 function printCoverage(coverage: EngineCoverage[], format: Format) {
   const lines = coverage.map((c) => {
     const head = `  ${c.engine.padEnd(12)} ${c.status.padEnd(15)}${c.tool ? ` ${c.tool}` : ""}`;
-    const tail = c.status === "assessed" ? `, ${c.findings} finding(s)${c.reason ? ` (${c.reason})` : ""}` : c.reason ? `: ${c.reason}` : "";
+    const tail = c.status === "assessed" ? `, ${c.findings} finding(s)${c.reason ? ` (${c.reason})` : ""}` : c.reason ? `${c.tool ? ": " : " "}${c.reason}` : "";
     const hint = c.installHint ? `\n      install: ${c.installHint}` : "";
     return `${head}${tail}${hint}`;
   });
@@ -96,7 +98,8 @@ function printCoverage(coverage: EngineCoverage[], format: Format) {
   else console.error(text);
 }
 
-function printFindings(findings: Finding[], format: Format, coverage: EngineCoverage[] = []) {
+function printFindings(raw: Finding[], format: Format, coverage: EngineCoverage[] = []) {
+  const findings = redactFindings(raw);
   if (format === "report") {
     console.log(JSON.stringify({ version: VERSION, coverage, findings }, null, 2));
     return;
@@ -106,7 +109,7 @@ function printFindings(findings: Finding[], format: Format, coverage: EngineCove
     return;
   }
   if (format === "sarif") {
-    console.log(JSON.stringify(toSarif(findings), null, 2));
+    console.log(JSON.stringify(toSarif(findings, "absec", coverage.length ? coverage : undefined), null, 2));
     return;
   }
   if (!findings.length) {
@@ -173,6 +176,8 @@ async function cmdHeaders(url: string, flags: Map<string, string | boolean>) {
   });
   const https = url.startsWith("https:");
   const findings = analyzeHeaders(headers, { https, file: url });
+  const cookies = res.headers.getSetCookie();
+  if (cookies.length) findings.push(...analyzeSetCookie(cookies, { requireSecure: https }, url));
   const format = (flags.get("format") as Format) || "text";
   printFindings(findings, format);
   const failOn = (flags.get("fail-on") as Severity) || loadConfig().severityThreshold;

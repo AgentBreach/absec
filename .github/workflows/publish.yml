@@ -1,0 +1,53 @@
+name: publish
+
+# Manual only. Publishes core, then cli, then mcp to npm with provenance.
+# Auth: npm trusted publishing (OIDC) once each package has a trusted publisher
+# configured on npmjs.com; for the very first publish of a new package, set the
+# NPM_TOKEN repository secret (granular, publish-only, short expiry) and remove it after.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run npm publish --dry-run only"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - name: npm with trusted publishing support
+        run: npm install -g npm@^11.5.1
+      - run: npm ci --ignore-scripts
+      - name: All three package versions match
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./packages/core/package.json').version")
+          for p in cli mcp; do
+            test "$(node -p "require('./packages/$p/package.json').version")" = "$v"
+          done
+          echo "version=$v"
+      - run: ABSEC_SKIP_NETWORK=1 npm test
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          set -euo pipefail
+          for w in @agentbreach/absec-core @agentbreach/absec @agentbreach/absec-mcp; do
+            npm publish -w "$w" --access public --provenance $DRY
+          done

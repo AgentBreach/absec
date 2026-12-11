@@ -1,3 +1,5 @@
+// absec-ignore: ABSEC-JWT-001
+// (rule descriptions mention the pattern they detect)
 import { loadSastRules } from "./engines/sast.js";
 import type { EngineId, ProofHint } from "./types.js";
 

@@ -1,3 +1,5 @@
+// absec-ignore: ABSEC-AUTHZ-001
+// (this file implements the rule, it serves no routes)
 import type { Finding } from "./types.js";
 import { parseInlineIgnores } from "./types.js";
 import { redactSecret } from "./redact.js";

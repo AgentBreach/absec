@@ -83,6 +83,22 @@ export function findBinary(names: string[], override?: string): string | null {
   return null;
 }
 
+/**
+ * Make a workspace-relative path safe to pass as a CLI argument: refuse
+ * absolute paths and ".." escapes, and prefix "./" so a file named like a
+ * flag ("--config=x") can never be parsed as an option.
+ */
+export function safeTarget(p: string): string {
+  // Check with both separators so Windows-style escapes are refused everywhere,
+  // but pass the original string on (a POSIX file name may contain "\\").
+  const n = p.replace(/\\/g, "/");
+  if (!p || /^[A-Za-z]:/.test(n) || n.startsWith("/") || n.split("/").includes("..") || p.includes("\0")) {
+    throw new Error(`Refusing engine target outside the workspace: ${p}`);
+  }
+  if (p === "." || p.startsWith("./")) return p;
+  return `./${p}`;
+}
+
 export async function binaryVersion(bin: string, args: string[] = ["--version"]): Promise<string | undefined> {
   const r = await run(bin, args, { timeoutMs: 20_000 });
   const text = `${r.stdout}\n${r.stderr}`;

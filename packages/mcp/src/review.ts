@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   explainRule,
   findBinary,
   isSecretPath,
+  redactFindings,
+  redactSnippet,
   RULE_CATALOG,
   scan,
   type EngineCoverage,
@@ -48,6 +51,17 @@ export function workspaceRoot(explicit?: string): string {
   const candidate = real(resolve(base, explicit));
   if (pinned && !inside(pinned, candidate)) {
     throw new Error(`Workspace escapes ABSEC_WORKSPACE: ${explicit}`);
+  }
+  // Without a pinned workspace, still refuse folders that are never a single project.
+  const home = (() => {
+    try {
+      return real(homedir());
+    } catch {
+      return null;
+    }
+  })();
+  if (candidate === resolve(candidate, "/") || (home && candidate === home) || (home && inside(candidate, home))) {
+    throw new Error(`Refusing workspace that is the filesystem root or contains the home folder: ${explicit}`);
   }
   return candidate;
 }
@@ -94,6 +108,13 @@ export async function reviewPaths(root: string, filter?: string, engines?: Engin
   return { findings: r.findings, coverage: r.coverage };
 }
 
+/**
+ * Repository config must not be able to run commands while we list changes
+ * (core.fsmonitor, external diff drivers, textconv, pagers).
+ */
+const SAFE_GIT = ["-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.pager=cat", "-c", "diff.external="];
+const SAFE_GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EXTERNAL_DIFF: "", GIT_PAGER: "cat" };
+
 export function changedFiles(root: string, mode: "staged" | "unstaged" | "all"): string[] {
   const args =
     mode === "staged"
@@ -101,9 +122,8 @@ export function changedFiles(root: string, mode: "staged" | "unstaged" | "all"):
       : mode === "unstaged"
         ? ["diff", "--name-only", "--diff-filter=ACMR"]
         : ["diff", "HEAD", "--name-only", "--diff-filter=ACMR"];
-  const git = (a: string[]) =>
-    execFileSync("git", ["-c", "core.quotepath=off", ...a], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  const files = git(args).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const git = (a: string[]) => execFileSync("git", [...SAFE_GIT, ...a], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: SAFE_GIT_ENV });
+  const files = git([...args.slice(0, 1), "--no-ext-diff", "--no-textconv", ...args.slice(1)]).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   if (mode === "all") {
     // Untracked files are part of "all changes" for an agent that just wrote them.
     files.push(...git(["ls-files", "--others", "--exclude-standard", "--full-name"]).split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
@@ -119,7 +139,12 @@ export async function reviewDiff(
   const rootReal = real(root);
   let gitTop: string;
   try {
-    gitTop = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: rootReal, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    gitTop = execFileSync("git", [...SAFE_GIT, "rev-parse", "--show-toplevel"], {
+      cwd: rootReal,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: SAFE_GIT_ENV,
+    }).trim();
   } catch {
     throw new Error("Workspace is not a git repository; use review_paths instead.");
   }
@@ -172,7 +197,7 @@ export function toResponse(extra: Record<string, unknown>, r: ReviewResult) {
     coverage: r.coverage,
     not_assessed: notAssessed,
     ...(r.skipped ? { skipped: r.skipped } : {}),
-    findings: r.findings.slice(0, MAX_RETURNED_FINDINGS),
+    findings: redactFindings(r.findings.slice(0, MAX_RETURNED_FINDINGS)),
     ...(r.findings.length > MAX_RETURNED_FINDINGS
       ? {
           truncated: r.findings.length - MAX_RETURNED_FINDINGS,
@@ -198,7 +223,7 @@ export function fixPreview(finding: Finding): string {
     `--- suggested fix for ${finding.ruleId} (${finding.file ?? "file"})`,
     `+++`,
     `@@`,
-    `-${finding.snippet ?? finding.message}`,
+    `-${redactSnippet(finding.snippet) ?? finding.message}`,
     `+# Fix: ${fix}`,
   ].join("\n");
 }

@@ -127,7 +127,7 @@ export function analyzeSetCookie(
         severity: "high",
         cwe: "CWE-1004",
         file,
-        snippet: raw.slice(0, 120),
+        snippet: cookieSnippet(raw),
         fix: "Add HttpOnly to session cookies.",
       });
     }
@@ -140,7 +140,7 @@ export function analyzeSetCookie(
         severity: "high",
         cwe: "CWE-614",
         file,
-        snippet: raw.slice(0, 120),
+        snippet: cookieSnippet(raw),
         fix: "Add Secure so the cookie is only sent over HTTPS.",
       });
     }
@@ -162,4 +162,11 @@ export function analyzeSetCookie(
     }
   }
   return findings;
+}
+
+/** Set-Cookie without its value: "sid=<redacted>; Path=/; Secure". */
+export function cookieSnippet(raw: string): string {
+  const [first, ...attrs] = raw.split(";");
+  const name = (first ?? "").split("=")[0]?.trim() || "cookie";
+  return [`${name}=<redacted>`, ...attrs.map((a) => a.trim())].join("; ").slice(0, 160);
 }

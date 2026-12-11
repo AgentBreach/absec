@@ -126,6 +126,10 @@ Environment: `ABSEC_GITLEAKS_BIN`, `ABSEC_OSV_BIN`, `ABSEC_SAST_BIN` (binary pat
 | `@agentbreach/absec-core` | Engine orchestration, rules, SARIF (used by the CLI and absec-mcp) |
 | `@agentbreach/absec-mcp` | Local stdio MCP server for coding agents ([packages/mcp](packages/mcp/README.md)) |
 
+## Releasing
+
+Maintainers publish from GitHub Actions only: run the `publish` workflow by hand (it defaults to a dry run). It tests, then publishes `@agentbreach/absec-core`, `@agentbreach/absec` and `@agentbreach/absec-mcp` with npm provenance. No package runs install scripts.
+
 ## Scope
 
 absec is static analysis. It does not run your application and cannot confirm exploitability; proof candidates exist so that a runtime test can settle them. It does not replace an independent security assessment.

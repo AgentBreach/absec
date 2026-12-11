@@ -1,7 +1,12 @@
-import type { Finding } from "./types.js";
+import type { EngineCoverage, Finding } from "./types.js";
+import { redactSnippet } from "./redact.js";
 
-/** SARIF 2.1.0 minimal document for GitHub Code Scanning */
-export function toSarif(findings: Finding[], toolName = "absec"): object {
+/**
+ * SARIF 2.1.0 minimal document for GitHub Code Scanning.
+ * When coverage is given, engines that were not assessed are reported as
+ * tool execution notifications so an empty result set is never read as a pass.
+ */
+export function toSarif(findings: Finding[], toolName = "absec", coverage?: EngineCoverage[]): object {
   const rulesMap = new Map<string, Finding>();
   for (const f of findings) {
     if (!rulesMap.has(f.ruleId)) rulesMap.set(f.ruleId, f);
@@ -33,6 +38,23 @@ export function toSarif(findings: Finding[], toolName = "absec"): object {
             })),
           },
         },
+        ...(coverage
+          ? {
+              invocations: [
+                {
+                  executionSuccessful: true,
+                  toolExecutionNotifications: coverage
+                    .filter((c) => c.status === "not_assessed")
+                    .map((c) => ({
+                      level: "warning",
+                      descriptor: { id: `engine-not-assessed/${c.engine}` },
+                      message: { text: `${c.engine} not assessed: ${c.reason ?? "engine unavailable"}` },
+                    })),
+                },
+              ],
+              properties: { coverage },
+            }
+          : {}),
         results: findings.map((f) => ({
           ruleId: f.ruleId,
           level: sarifLevel(f.severity),
@@ -50,7 +72,7 @@ export function toSarif(findings: Finding[], toolName = "absec"): object {
                 region: {
                   startLine: f.line ?? 1,
                   startColumn: f.column ?? 1,
-                  snippet: f.snippet ? { text: f.snippet } : undefined,
+                  snippet: f.snippet ? { text: redactSnippet(f.snippet) } : undefined,
                 },
               },
             },

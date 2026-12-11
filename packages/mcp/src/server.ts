@@ -34,8 +34,11 @@ function fail(err: unknown) {
   };
 }
 
+// Input caps: agent-supplied strings are bounded before they reach the file system.
+const PATH = z.string().min(1).max(4096);
 const enginesArg = z
   .array(z.enum(["absec", "gitleaks", "osv-scanner", "sast"]))
+  .max(4)
   .optional()
   .describe("Engines to run (default: all). absec = built-in rules incl. proof candidates; sast = opengrep/semgrep with the bundled absec rule pack.");
 
@@ -44,7 +47,7 @@ server.tool(
   "Review changed files (staged | unstaged | all, default staged) with every absec engine: built-in rules and proof candidates, gitleaks secrets, osv-scanner dependencies, opengrep/semgrep SAST. Returns findings plus per-engine coverage; engines that cannot run are listed as not_assessed with an install hint.",
   {
     mode: z.enum(["staged", "unstaged", "all"]).optional(),
-    workspace: z.string().optional(),
+    workspace: PATH.optional(),
     engines: enginesArg,
   },
   async ({ mode, workspace, engines }) => {
@@ -62,8 +65,8 @@ server.tool(
   "review_file",
   "Review one file under the workspace with absec engines (path is sandboxed to the workspace; secret-like files such as .env are refused).",
   {
-    path: z.string(),
-    workspace: z.string().optional(),
+    path: PATH,
+    workspace: PATH.optional(),
     engines: enginesArg,
   },
   async ({ path, workspace, engines }) => {
@@ -81,8 +84,8 @@ server.tool(
   "review_paths",
   "Review the whole workspace (or files whose path contains `filter`) with every absec engine. Returns findings plus per-engine coverage, highest severity first.",
   {
-    filter: z.string().optional(),
-    workspace: z.string().optional(),
+    filter: z.string().max(512).optional(),
+    workspace: PATH.optional(),
     engines: enginesArg,
   },
   async ({ filter, workspace, engines }) => {
@@ -99,7 +102,7 @@ server.tool(
 server.tool(
   "explain_finding",
   "Explain an absec rule id (CWE, when it fires, when it does not, fix pattern, and whether Agent Breach can prove it at runtime).",
-  { ruleId: z.string() },
+  { ruleId: z.string().max(64) },
   async ({ ruleId }) => {
     const meta = explainRule(ruleId);
     if (!meta) return json({ error: `Unknown rule ${ruleId}` });
@@ -111,11 +114,11 @@ server.tool(
   "apply_fix_preview",
   "Return a unified-diff style preview for a finding (does not write files).",
   {
-    ruleId: z.string(),
-    file: z.string().optional(),
-    message: z.string().optional(),
-    snippet: z.string().optional(),
-    fix: z.string().optional(),
+    ruleId: z.string().max(64),
+    file: z.string().max(4096).optional(),
+    message: z.string().max(4000).optional(),
+    snippet: z.string().max(4000).optional(),
+    fix: z.string().max(4000).optional(),
   },
   async (args) => {
     const preview = fixPreview({

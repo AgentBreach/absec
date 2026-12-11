@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import type { EngineCoverage, Finding, Severity } from "../types.js";
-import { binaryVersion, findBinary, run } from "./exec.js";
+import { binaryVersion, findBinary, run, safeTarget } from "./exec.js";
 import type { EngineRunOptions } from "./gitleaks.js";
 import { redactSnippet } from "../redact.js";
 
@@ -129,7 +129,7 @@ export async function runSast(opts: EngineRunOptions): Promise<{ coverage: Engin
   const isOpengrep = /opengrep/i.test(bin.split(/[/\\]/).pop() ?? "");
   const version = await binaryVersion(bin);
   const tool = `${isOpengrep ? "opengrep" : "semgrep"} ${version ?? ""}`.trim();
-  const targets = opts.targets ?? ["."];
+  const targets = (opts.targets ?? ["."]).map(safeTarget);
   if (opts.targets && opts.targets.length === 0) {
     return { coverage: { engine: "sast", tool, status: "not_applicable", reason: "No files to scan.", findings: 0 }, findings: [] };
   }

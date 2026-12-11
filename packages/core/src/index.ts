@@ -11,4 +11,4 @@ export * from "./scan.js";
 export { runGitleaks, parseGitleaks, GITLEAKS_INSTALL_HINT } from "./engines/gitleaks.js";
 export { runOsv, parseOsv, isDependencyManifest, OSV_INSTALL_HINT } from "./engines/osv.js";
 export { runSast, parseSast, loadSastRules, sastRulesDir, SAST_INSTALL_HINT } from "./engines/sast.js";
-export { findBinary } from "./engines/exec.js";
+export { findBinary, safeTarget } from "./engines/exec.js";

@@ -3,7 +3,7 @@
  * plus per-engine coverage. Engines that cannot run are reported as
  * not_assessed with an install hint; nothing is ever silently passed.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { loadConfig, type AbsecConfig } from "./config.js";
 import { analyzeText } from "./text.js";
@@ -78,6 +78,20 @@ function ignoredByConfig(rel: string, cfg: AbsecConfig): boolean {
 export function walkWorkspace(root: string, cfg: AbsecConfig, limit = 100_000): { files: string[]; secretFiles: number } {
   const files: string[] = [];
   let secretFiles = 0;
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(root);
+  } catch {
+    rootReal = root;
+  }
+  const insideRoot = (p: string) => {
+    try {
+      const rel = relative(rootReal, realpathSync(p));
+      return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel));
+    } catch {
+      return false;
+    }
+  };
   const walk = (dir: string) => {
     if (files.length >= limit) return;
     let entries: string[];
@@ -91,7 +105,13 @@ export function walkWorkspace(root: string, cfg: AbsecConfig, limit = 100_000): 
       const p = join(dir, name);
       let st;
       try {
-        st = statSync(p);
+        st = lstatSync(p);
+        // Symlinks are followed only when they resolve inside the workspace; linked directories are never walked.
+        if (st.isSymbolicLink()) {
+          if (!insideRoot(p)) continue;
+          st = statSync(p);
+          if (st.isDirectory()) continue;
+        }
       } catch {
         continue;
       }

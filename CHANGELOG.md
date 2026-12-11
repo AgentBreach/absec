@@ -11,6 +11,7 @@ Local code scanning with multiple engines, and proof candidates for runtime test
 - Bundled absec SAST rule pack (29 original Apache-2.0 rules for JavaScript/TypeScript and Python) with annotated test fixtures. Runs from a local path only; never uses Semgrep Registry rules.
 - Proof-candidate rules for Express-style routers, Next.js (App Router and Pages API), FastAPI, Flask and Django: `ABSEC-BOLA-001`, `ABSEC-MASS-001`, `ABSEC-SSRF-001`, `ABSEC-REDIR-001`, `ABSEC-PATH-001`, `ABSEC-AUTH-001`. Findings are marked "Suspected, not confirmed" and carry `proof: { needs_runtime_proof, class, route, plan_scan_request }` for the Agent Breach `plan_scan` tool.
 - Unified finding fields: `engine`, `tool`, `proof`, `dependency`.
+- CLI: `absec headers` now also checks `Set-Cookie` attributes (values redacted); SARIF output lists engines that were not assessed as tool execution notifications.
 - CLI: `absec engines`, `check --engines`, `--require-engines` (exit 3), `--offline`, `--format report`, `--version`; Python files are now checked.
 - `@agentbreach/absec-mcp` now lives in this repository (`packages/mcp`) and ships with the same version as the CLI and core.
 
@@ -29,6 +30,18 @@ Local code scanning with multiple engines, and proof candidates for runtime test
 - More secret-like file names are refused (`.env.*`, `.npmrc`, `.netrc`, SSH keys, keystores).
 - External engines run without a shell, with output caps and timeouts.
 - The pre-commit hook no longer scans the whole repository when nothing is staged.
+- Engine targets are always passed as `./relative` paths after a workspace check, so a file named like a flag (`--config=...`) cannot change engine arguments.
+- `git` runs with external diff, textconv, fsmonitor and pagers disabled, so repository config cannot run commands during `review_diff`.
+- The workspace walk does not follow symlinked directories, and file symlinks are followed only when they resolve inside the workspace.
+- Redaction also applies to SARIF snippets, CLI output, MCP fix previews and `Set-Cookie` values in header findings.
+- MCP tool inputs have length and count limits.
+- Without `ABSEC_WORKSPACE`, the MCP server refuses the filesystem root or a folder containing the home folder as `workspace`.
+- `zod` moved to 4.x (GHSA-mrhx-c7xc-m3w5); dev tooling moved to vitest 4. `npm audit` and osv-scanner report no known vulnerabilities in the lockfile.
+- GitHub Actions are pinned to commit SHAs, the composite action passes inputs through environment variables instead of interpolating them into shell, and CI installs a checksum-verified opengrep release instead of piping an install script to a shell.
+
+### Release
+
+- Publishing moved to a manual `publish` workflow (npm provenance, OIDC trusted publishing, dry run by default). No package has install scripts.
 
 ## 0.1.0 (2026-07-29)
 

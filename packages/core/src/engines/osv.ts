@@ -1,5 +1,5 @@
 import type { EngineCoverage, Finding, Severity } from "../types.js";
-import { binaryVersion, findBinary, run } from "./exec.js";
+import { binaryVersion, findBinary, run, safeTarget } from "./exec.js";
 import type { EngineRunOptions } from "./gitleaks.js";
 
 export const OSV_INSTALL_HINT =
@@ -142,7 +142,7 @@ export async function runOsv(opts: EngineRunOptions): Promise<{ coverage: Engine
   }
   const major = Number.parseInt(version?.split(".")[0] ?? "2", 10);
   const scanArgs = major >= 2 ? ["scan", "source"] : [];
-  const targetArgs = lockfiles ? lockfiles.flatMap((l) => ["-L", l]) : ["-r", "."];
+  const targetArgs = lockfiles ? lockfiles.flatMap((l) => ["-L", safeTarget(l)]) : ["-r", "."];
   const args = [...scanArgs, "--format", "json", ...(opts.offline ? ["--offline"] : []), ...targetArgs];
   const r = await run(bin, args, { cwd: opts.root, timeoutMs: opts.timeoutMs });
   // 0: no vulns, 1: vulns found, 128: no packages found.

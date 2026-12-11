@@ -79,3 +79,8 @@ export function isSecretPath(p: string): boolean {
   }
   return SECRET_FILE_EXT.some((ext) => base.endsWith(ext));
 }
+
+/** Redact snippets on a finding list before it leaves absec (CLI, MCP, SARIF). */
+export function redactFindings<T extends { snippet?: string }>(findings: T[]): T[] {
+  return findings.map((f) => (f.snippet ? { ...f, snippet: redactSnippet(f.snippet) } : f));
+}

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineCoverage, Finding } from "../types.js";
-import { binaryVersion, findBinary, run } from "./exec.js";
+import { binaryVersion, findBinary, run, safeTarget } from "./exec.js";
 import { isSecretPath } from "../redact.js";
 
 export const GITLEAKS_INSTALL_HINT =
@@ -69,7 +69,7 @@ export async function runGitleaks(opts: EngineRunOptions): Promise<{ coverage: E
     };
   }
   const version = await binaryVersion(bin, ["version"]);
-  const targets = opts.targets ?? ["."];
+  const targets = (opts.targets ?? ["."]).map(safeTarget);
   if (opts.targets && opts.targets.length === 0) {
     return {
       coverage: { engine: "gitleaks", tool: `gitleaks ${version ?? ""}`.trim(), status: "not_applicable", reason: "No files to scan.", findings: 0 },
