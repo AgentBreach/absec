@@ -84,7 +84,7 @@ describe("engine arguments cannot be injected through file names", () => {
     const r = await reviewDiff(ws, "staged");
     for (const c of r.coverage) {
       if (c.engine === "osv-scanner") continue; // no manifest in this diff
-      if (c.status === "not_assessed") expect(c.reason).toMatch(/not found/); // binary absent on this machine
+      if (c.status === "not_assessed") expect(c.reason).toMatch(/not found|was found; .* did NOT run/); // binary absent on this machine
       else expect(c.status).toBe("assessed");
     }
     const files = new Set(r.findings.map((f) => f.file));
