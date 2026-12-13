@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
-    "absec": "./dist/cli.js"
+    "absec": "dist/cli.js"
   },
   "main": "./dist/cli.js",
   "files": [
@@ -28,7 +28,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/AgentBreach/absec.git",
+    "url": "git+https://github.com/AgentBreach/absec.git",
     "directory": "packages/cli"
   },
   "engines": {

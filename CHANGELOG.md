@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-13)
 
 Local code scanning with multiple engines, and proof candidates for runtime testing.
 
