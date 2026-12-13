@@ -157,3 +157,48 @@ describe("suppression and the legacy hint", () => {
     expect(analyzeText(client, "app/items/[id]/page.tsx")).toEqual([]);
   });
 });
+
+describe("proof hints name the real request parameter", () => {
+  const root = join(FIX, "express");
+  const ctx = buildProjectContext(root, walkWorkspace(root, DEFAULT_CONFIG).files);
+  const js = (body: string) =>
+    analyzeText(`const express = require("express");\nconst app = express();\n${body}\n`, "app.js", ctx);
+  const one = (fs: Finding[], id: string) => fs.find((f) => f.ruleId === id);
+
+  it("uses the property read from req.query, not the container", () => {
+    const f = one(js(`app.get("/go", (req, res) => res.redirect(req.query.next));`), "ABSEC-REDIR-001");
+    expect(f?.proof?.plan_scan_request).toContain('(parameter "next")');
+    expect(f?.proof?.plan_scan_request).not.toContain("req.query");
+    expect(f?.message).toContain('("next")');
+  });
+
+  it("follows a local name back to the parameter it was read from", () => {
+    const direct = one(js(`app.get("/go", (req, res) => {\n  const target = req.query.returnTo;\n  res.redirect(target);\n});`), "ABSEC-REDIR-001");
+    expect(direct?.proof?.plan_scan_request).toContain('(parameter "returnTo")');
+    const destructured = one(js(`app.get("/fetch", async (req, res) => {\n  const { url: target } = req.query;\n  const r = await fetch(target);\n  res.send(await r.text());\n});`), "ABSEC-SSRF-001");
+    expect(destructured?.proof?.plan_scan_request).toContain('(parameter "url")');
+  });
+
+  it("does not invent a parameter when the handler does not show one", () => {
+    const f = one(js(`app.get("/go", (req, res) => res.redirect(req.query));`), "ABSEC-REDIR-001");
+    expect(f).toBeDefined();
+    expect(f?.proof?.plan_scan_request).not.toContain("(parameter");
+    const call = one(js(`app.get("/go", (req, res) => res.redirect(req.body.trim()));`), "ABSEC-REDIR-001");
+    expect(call?.proof?.plan_scan_request ?? "").not.toContain("(parameter");
+  });
+
+  it("reads the name from Python accessors", () => {
+    const pyRoot = join(FIX, "flask");
+    const pyCtx = buildProjectContext(pyRoot, walkWorkspace(pyRoot, DEFAULT_CONFIG).files);
+    const src = `from flask import Flask, request, redirect\napp = Flask(__name__)\n\n@app.route("/go")\ndef go():\n    return redirect(request.args.get("next"))\n`;
+    const f = one(analyzeText(src, "app.py", pyCtx), "ABSEC-REDIR-001");
+    expect(f?.proof?.plan_scan_request).toContain('(parameter "next")');
+  });
+
+  it("says a read-only route loads a record, and a write route loads or changes it", () => {
+    const get = one(js(`app.get("/api/orders/:id", async (req, res) => {\n  res.json(await db.orders.findById(req.params.id));\n});`), "ABSEC-BOLA-001");
+    expect(get?.message).toContain(" loads a record by ");
+    const del = one(js(`app.delete("/api/orders/:id", async (req, res) => {\n  res.json(await db.orders.findByIdAndDelete(req.params.id));\n});`), "ABSEC-BOLA-001");
+    expect(del?.message).toContain(" loads or changes a record by ");
+  });
+});

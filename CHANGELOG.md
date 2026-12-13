@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+### Fixed
+
+- Proof candidates for open redirect, SSRF and path traversal now name the real request parameter in the message and in `proof.plan_scan_request` (for example `next` for `res.redirect(req.query.next)`, also through a local variable or destructuring). Before, the hint could say `req.query`. When the handler does not show the parameter, no parameter is named.
+- `review_diff` with `mode: "all"` no longer fails in a repository with no commits; it reviews staged, unstaged and untracked files. With `staged` or `unstaged` and nothing to review, the response says how many files `mode: "all"` would cover.
+- `ABSEC-BOLA-001` says "loads a record" on read-only routes and "loads or changes" only on write routes.
+
+### Changed
+
+- Every tool is annotated read-only (`readOnlyHint`), so clients that run without a human to approve tool calls (for example `codex exec`) can use them.
+- `review_paths` accepts `paths`, an explicit list of files (sandboxed to the workspace, secret-like files refused, 200 per call). `filter` still works.
+- `list_rules` accepts `pack` and lists the built-in `absec` engine next to the external ones.
+- `apply_fix_preview` is described as what it is: the flagged line and the fix pattern (guidance, not a patch). The response carries `kind: "guidance"`.
+- `review_diff` documents its `mode` values and default in the tool schema; the result note says what it means when `plan_scan` is not available.
+
 ## 0.2.0 (2026-12-13)
 
 Local code scanning with multiple engines, and proof candidates for runtime testing.

@@ -9,7 +9,7 @@ It runs the same engines as the `absec` CLI on your machine: built-in rules and 
 Claude Code:
 
 ```bash
-claude mcp add absec -- npx -y @agentbreach/absec-mcp@0.2.0
+claude mcp add absec -- npx -y @agentbreach/absec-mcp@0.2.1
 ```
 
 Cursor (`.cursor/mcp.json`), VS Code and other clients:
@@ -19,7 +19,7 @@ Cursor (`.cursor/mcp.json`), VS Code and other clients:
   "mcpServers": {
     "absec": {
       "command": "npx",
-      "args": ["-y", "@agentbreach/absec-mcp@0.2.0"],
+      "args": ["-y", "@agentbreach/absec-mcp@0.2.1"],
       "env": { "ABSEC_WORKSPACE": "${workspaceFolder}" }
     }
   }
@@ -34,10 +34,10 @@ Then ask the agent: "Review my staged changes with absec, fix what it finds and 
 |------|---------|
 | `review_diff` | Changed files (`mode`: `staged` default, `unstaged`, `all` incl. untracked) |
 | `review_file` | One file (workspace-sandboxed) |
-| `review_paths` | The whole workspace, or paths containing `filter` |
+| `review_paths` | The whole workspace, paths containing `filter`, or an explicit list in `paths` |
 | `explain_finding` | Rule details: CWE, when it fires and when not, fix, proof class |
-| `apply_fix_preview` | Unified-diff style preview (does not write files) |
-| `list_rules` | Rule catalog and which engine binaries are installed |
+| `apply_fix_preview` | Flagged line and suggested fix pattern for a finding (guidance, not a patch; does not write files) |
+| `list_rules` | Rule catalog (optionally one `pack`) and which engines are available |
 
 The three review tools accept an optional `engines` array (`absec`, `gitleaks`, `osv-scanner`, `sast`) and return:
 

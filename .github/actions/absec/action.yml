@@ -47,7 +47,7 @@ runs:
         read -r -a ARGS <<< "$ABSEC_PATHS"
         [ -n "$ABSEC_BASELINE" ] && ARGS+=(--baseline "$ABSEC_BASELINE")
         [ -n "$ABSEC_ENGINES" ] && ARGS+=(--engines "$ABSEC_ENGINES")
-        npx --yes @agentbreach/absec@0.2.0 check "${ARGS[@]}" --format sarif > absec.sarif || true
+        npx --yes @agentbreach/absec@0.2.1 check "${ARGS[@]}" --format sarif > absec.sarif || true
     - name: Gate
       shell: bash
       env:
@@ -64,9 +64,9 @@ runs:
         [ -n "$ABSEC_BASELINE" ] && ARGS+=(--baseline "$ABSEC_BASELINE")
         [ -n "$ABSEC_ENGINES" ] && ARGS+=(--engines "$ABSEC_ENGINES")
         [ "$ABSEC_REQUIRE_ENGINES" = "true" ] && ARGS+=(--require-engines)
-        npx --yes @agentbreach/absec@0.2.0 check "${ARGS[@]}" --fail-on "$ABSEC_FAIL_ON"
+        npx --yes @agentbreach/absec@0.2.1 check "${ARGS[@]}" --fail-on "$ABSEC_FAIL_ON"
         if [ -n "$ABSEC_OPENAPI" ]; then
-          npx --yes @agentbreach/absec@0.2.0 openapi "$ABSEC_OPENAPI" --fail-on "$ABSEC_FAIL_ON"
+          npx --yes @agentbreach/absec@0.2.1 openapi "$ABSEC_OPENAPI" --fail-on "$ABSEC_FAIL_ON"
         fi
     - name: Upload SARIF
       if: always()

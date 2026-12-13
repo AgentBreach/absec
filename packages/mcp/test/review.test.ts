@@ -107,6 +107,42 @@ describe("review_paths and review_diff", () => {
   });
 });
 
+describe("review_paths with explicit paths", () => {
+  it("reviews only the listed files and refuses secrets and escapes", async () => {
+    const r = await reviewPaths(ws, undefined, ABSEC_ONLY, ["src/routes.js", ".env", "src/nope.js"]);
+    expect(new Set(r.findings.filter((f) => f.ruleId !== "ABSEC-MCP-001").map((f) => f.file))).toEqual(new Set(["src/routes.js"]));
+    expect(r.findings.some((f) => f.ruleId === "ABSEC-MCP-001")).toBe(true);
+    expect(r.findings.some((f) => f.ruleId === "ABSEC-JWT-001")).toBe(false);
+    expect(r.skipped?.some((s) => /not a file/.test(s.reason))).toBe(true);
+    await expect(reviewPaths(ws, undefined, ABSEC_ONLY, ["../x.ts"])).rejects.toThrow(/escapes/);
+  });
+});
+
+describe("review_diff in a repository with no commits", () => {
+  let fresh: string;
+  beforeAll(() => {
+    fresh = realpathSync(mkdtempSync(join(tmpdir(), "absec-mcp-fresh-")));
+    execFileSync("git", ["init", "-q"], { cwd: fresh, stdio: "ignore" });
+    writeFileSync(join(fresh, "routes.js"), ROUTE);
+  });
+  afterAll(() => rmSync(fresh, { recursive: true, force: true }));
+
+  it("mode all reviews new untracked files instead of failing on a missing HEAD", async () => {
+    const r = await reviewDiff(fresh, "all", ABSEC_ONLY);
+    expect(r.findings.some((f) => f.ruleId === "ABSEC-BOLA-001" && f.file === "routes.js")).toBe(true);
+  });
+  it("mode staged says the changes are visible with mode all", async () => {
+    const r = await reviewDiff(fresh, "staged", ABSEC_ONLY);
+    expect(r.findings).toEqual([]);
+    expect(r.skipped?.some((s) => /no staged changes.*mode "all"/.test(s.reason))).toBe(true);
+  });
+  it("mode all also covers staged files before the first commit", async () => {
+    execFileSync("git", ["add", "routes.js"], { cwd: fresh });
+    const r = await reviewDiff(fresh, "all", ABSEC_ONLY);
+    expect(r.findings.some((f) => f.file === "routes.js")).toBe(true);
+  });
+});
+
 describe("stdio server", () => {
   it("exposes the same six tools as 0.1 and answers review_file", async () => {
     const transport = new StdioClientTransport({
@@ -118,7 +154,10 @@ describe("stdio server", () => {
     const client = new Client({ name: "absec-test", version: "0.0.0" });
     await client.connect(transport);
     try {
-      const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+      const listed = (await client.listTools()).tools;
+      // Read-only hints let non-interactive clients (Codex exec, ask modes) call the tools without an approval prompt.
+      expect(listed.every((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === false)).toBe(true);
+      const tools = listed.map((t) => t.name).sort();
       expect(tools).toEqual(["apply_fix_preview", "explain_finding", "list_rules", "review_diff", "review_file", "review_paths"]);
       const res = (await client.callTool({ name: "review_file", arguments: { path: "src/routes.js", engines: ["absec"] } })) as {
         content: { text: string }[];
@@ -128,6 +167,20 @@ describe("stdio server", () => {
       expect(body.findings.some((f: { proof?: { class: string } }) => f.proof?.class === "bola")).toBe(true);
       const esc = (await client.callTool({ name: "review_file", arguments: { path: "../x.ts" } })) as { isError?: boolean };
       expect(esc.isError).toBe(true);
+      const byPath = (await client.callTool({ name: "review_paths", arguments: { paths: ["src/routes.js"], engines: ["absec"] } })) as {
+        content: { text: string }[];
+      };
+      const byPathBody = JSON.parse(byPath.content[0].text);
+      expect(new Set(byPathBody.findings.map((f: { file: string }) => f.file))).toEqual(new Set(["src/routes.js"]));
+      const rules = (await client.callTool({ name: "list_rules", arguments: { pack: "proof-candidates" } })) as { content: { text: string }[] };
+      const catalog = JSON.parse(rules.content[0].text);
+      expect(catalog.engines.absec).toBe("built-in");
+      expect(catalog.rules.length).toBeGreaterThan(0);
+      expect(catalog.rules.every((r: { pack: string }) => r.pack === "proof-candidates")).toBe(true);
+      const preview = (await client.callTool({ name: "apply_fix_preview", arguments: { ruleId: "ABSEC-BOLA-001", file: "src/routes.js" } })) as {
+        content: { text: string }[];
+      };
+      expect(JSON.parse(preview.content[0].text)).toMatchObject({ kind: "guidance", writesFiles: false });
     } finally {
       await client.close();
     }

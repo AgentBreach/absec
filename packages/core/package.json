@@ -1,6 +1,6 @@
 {
   "name": "@agentbreach/absec-core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local code security engine for absec: built-in rules, proof-candidate route rules, and orchestration of gitleaks, osv-scanner and opengrep/semgrep (by Agent Breach)",
   "license": "Apache-2.0",
   "type": "module",

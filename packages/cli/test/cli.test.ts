@@ -25,7 +25,7 @@ function absec(args: string[], env: Record<string, string> = {}) {
 
 describe("absec CLI", () => {
   it("prints its version", () => {
-    expect(absec(["--version"]).stdout.trim()).toBe("0.2.0");
+    expect(absec(["--version"]).stdout.trim()).toBe("0.2.1");
   });
 
   it("check --format json prints findings with engine and proof fields; coverage goes to stderr", () => {
@@ -40,7 +40,7 @@ describe("absec CLI", () => {
   it("report format bundles coverage and findings", () => {
     const r = absec(["check", "--format", "report", "--engines", "absec", "--fail-on", "critical"]);
     const body = JSON.parse(r.stdout);
-    expect(body.version).toBe("0.2.0");
+    expect(body.version).toBe("0.2.1");
     expect(body.coverage.map((c: { engine: string }) => c.engine)).toEqual(["absec"]);
   });
 

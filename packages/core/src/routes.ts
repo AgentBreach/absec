@@ -548,22 +548,64 @@ export function taintedNames(route: RouteHandler): Set<string> {
   return names;
 }
 
-function argIsTainted(rawArg: string, route: RouteHandler, tainted: Set<string>): string | null {
+/** Name of the request parameter read right after a source expression: req.query.next, request.args.get("next"), searchParams.get("next"). */
+function paramAfterSource(rest: string): string | null {
+  const m =
+    /^\s*\[\s*['"]([\w.-]{1,60})['"]\s*\]/.exec(rest) ??
+    /^\s*\.\s*(?:get|getlist|getAll|get_all)\s*\(\s*['"]([\w.-]{1,60})['"]/.exec(rest) ??
+    /^\s*['"]([\w.-]{1,60})['"]/.exec(rest) ?? // source pattern ended at "(" (searchParams.get( / c.req.query( )
+    /^\s*\??\.\s*([A-Za-z_$][\w$]*)(?![\w$])(?!\s*\()/.exec(rest);
+  return m ? m[1] : null;
+}
+
+/** Request parameter a tainted local name was read from, when the handler shows it. */
+function paramForName(route: RouteHandler, name: string): string | null {
+  const body = route.body as string;
+  const src = route.lang === "js" ? JS_SOURCE : PY_SOURCE;
+  const id = escapeRe(name);
+  if (route.lang === "js") {
+    // const { next } = req.query   /   const { next: target } = req.query
+    for (const m of body.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*(?::[^=]+)?=\s*([^;\n]+)/g)) {
+      if (!src.test(m[2])) continue;
+      for (const part of m[1].split(",")) {
+        const [key, alias] = part.split("=")[0].split(":").map((x) => x.trim());
+        if ((alias ?? key) === name && /^[A-Za-z_$][\w$]*$/.test(key)) return key;
+      }
+    }
+  }
+  const assign =
+    route.lang === "js"
+      ? new RegExp(`\\b(?:const|let|var)\\s+${id}\\s*(?::[^=]+)?=\\s*([^;\\n]+)`)
+      : new RegExp(`^[ \\t]*${id}\\s*(?::[^=\\n]+)?=(?!=)\\s*([^\\n]+)`, "m");
+  const am = assign.exec(body);
+  if (am) {
+    const sm = src.exec(am[1]);
+    if (sm) return paramAfterSource(am[1].slice(sm.index + sm[0].length));
+    return null;
+  }
+  // A declared handler input (FastAPI/Flask/Django argument, Next.js route param) is the parameter itself.
+  return route.inputParams.includes(name) || route.pathParams.includes(name) ? name : null;
+}
+
+function argIsTainted(rawArg: string, route: RouteHandler, tainted: Set<string>): { via: string; param: string | null } | null {
   const src = route.lang === "js" ? JS_SOURCE : PY_SOURCE;
   // Python keyword argument names (url=..., path=...) are not values.
   const arg = route.lang === "py" ? rawArg.replace(/^\s*[A-Za-z_]\w*\s*=(?!=)/, "") : rawArg;
   let via: string | null = null;
+  let param: string | null = null;
   let at = -1;
   const sm = src.exec(arg);
   if (sm) {
     via = sm[0].replace(/\s+/g, "");
     at = sm.index;
+    param = paramAfterSource(arg.slice(sm.index + sm[0].length));
   } else {
     for (const n of tainted) {
       const m = new RegExp(`(?<![\\w$.])${escapeRe(n)}(?![\\w$])`).exec(arg);
       if (m) {
         via = n;
         at = m.index;
+        param = paramForName(route, n);
         break;
       }
     }
@@ -575,13 +617,21 @@ function argIsTainted(rawArg: string, route: RouteHandler, tainted: Set<string>)
   if (before.includes("?")) return null;
   if (/^\s*(?:f|rf|fr)?[`'"]https?:\/\/[^/$`'"{]+\//i.test(before)) return null;
   if (/^\s*(?:f|rf|fr)?[`'"](?:\$\{|\{)\s*(?:settings|config|conf|process\.env|env|[A-Z][A-Z0-9_]{2,})\b/.test(before)) return null;
-  return via;
+  return { via, param };
 }
 
 interface SinkHit {
   index: number;
   arg: string;
+  /** Expression or local name the input reaches the sink through (for the message). */
   via: string;
+  /** Request parameter name when the handler shows it; never a guess. */
+  param: string | null;
+}
+
+/** How a finding message names the input: the parameter when known, otherwise the expression. */
+function inputLabel(hit: SinkHit): string {
+  return safeIdent(hit.param ?? hit.via);
 }
 
 function findSinks(route: RouteHandler, sink: RegExp, tainted: Set<string>, firstArgOnly = true): SinkHit[] {
@@ -596,9 +646,9 @@ function findSinks(route: RouteHandler, sink: RegExp, tainted: Set<string>, firs
     const list = splitArgs(args, route.lang);
     const candidates = firstArgOnly ? [list[0] ?? ""] : list;
     for (const target of candidates) {
-      const via = argIsTainted(target, route, tainted);
-      if (via) {
-        hits.push({ index: m.index, arg: target, via });
+      const t = argIsTainted(target, route, tainted);
+      if (t) {
+        hits.push({ index: m.index, arg: target, via: t.via, param: t.param });
         break;
       }
     }
@@ -747,7 +797,7 @@ function ruleBola(route: RouteHandler, file: string, out: Finding[]) {
       file,
       0, // filled by caller
       write ? "high" : "medium",
-      `${routeLabel(route)} loads or changes a record by "${safeIdent(idParam)}" with no visible ownership, tenant or permission check in the handler.`,
+      `${routeLabel(route)} ${write ? "loads or changes" : "loads"} a record by "${safeIdent(idParam)}" with no visible ownership, tenant or permission check in the handler.`,
       "Scope the lookup to the caller (for example WHERE id = ? AND owner_id = current user, or tenant id) or call an authorization policy before returning or changing the object. If the check lives in shared middleware, suppress with absec-ignore: ABSEC-BOLA-001.",
       body.slice(lm.index, lm.index + 120).split("\n")[0],
       idParam,
@@ -935,10 +985,10 @@ function ruleSsrf(route: RouteHandler, file: string, out: Finding[], tainted: Se
     file,
     0,
     "high",
-    `${routeLabel(route)} makes an outbound request whose URL comes from user input ("${safeIdent(hit.via)}") with no visible host allowlist.`,
+    `${routeLabel(route)} makes an outbound request whose URL comes from user input ("${inputLabel(hit)}") with no visible host allowlist.`,
     "Parse the URL, allow only https and an explicit host allowlist, resolve DNS and reject private, loopback and link-local addresses, and disable redirects to unvetted hosts.",
     route.body.slice(hit.index, hit.index + 120).split("\n")[0],
-    hit.via,
+    hit.param ?? undefined,
   );
   f.line = lineAtOffset(route.bodyOffset + hit.index);
   out.push(f);
@@ -963,10 +1013,10 @@ function ruleRedirect(route: RouteHandler, file: string, out: Finding[], tainted
     file,
     0,
     "medium",
-    `${routeLabel(route)} redirects to a location taken from user input ("${safeIdent(hit.via)}") with no visible same-site or allowlist check.`,
+    `${routeLabel(route)} redirects to a location taken from user input ("${inputLabel(hit)}") with no visible same-site or allowlist check.`,
     "Redirect only to relative paths that start with a single '/' (reject '//' and '/\\'), or to an explicit allowlist of hosts.",
     route.body.slice(hit.index, hit.index + 120).split("\n")[0],
-    hit.via,
+    hit.param ?? undefined,
   );
   f.line = lineAtOffset(route.bodyOffset + hit.index);
   out.push(f);
@@ -990,10 +1040,10 @@ function rulePath(route: RouteHandler, file: string, out: Finding[], tainted: Se
     file,
     0,
     "high",
-    `${routeLabel(route)} reads, writes or serves a file whose path comes from user input ("${safeIdent(hit.via)}") with no visible containment check.`,
+    `${routeLabel(route)} reads, writes or serves a file whose path comes from user input ("${inputLabel(hit)}") with no visible containment check.`,
     "Resolve the final path and verify it stays inside the intended base directory (or use basename / secure_filename / an id-to-file lookup) before touching the file system.",
     route.body.slice(hit.index, hit.index + 120).split("\n")[0],
-    hit.via,
+    hit.param ?? undefined,
   );
   f.line = lineAtOffset(route.bodyOffset + hit.index);
   out.push(f);

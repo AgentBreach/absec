@@ -27,7 +27,7 @@ import {
   DEFAULT_CONFIG,
 } from "@agentbreach/absec-core";
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 
 type Format = "text" | "json" | "sarif" | "report";
 
@@ -299,8 +299,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npx --yes @agentbreach/absec@0.2.0 check --format sarif > absec.sarif || true
-      - run: npx --yes @agentbreach/absec@0.2.0 check --fail-on medium
+      - run: npx --yes @agentbreach/absec@0.2.1 check --format sarif > absec.sarif || true
+      - run: npx --yes @agentbreach/absec@0.2.1 check --fail-on medium
       - uses: github/codeql-action/upload-sarif@v3
         if: always()
         with:

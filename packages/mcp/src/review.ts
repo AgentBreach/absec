@@ -103,9 +103,34 @@ export async function reviewFile(root: string, relPath: string, engines?: Engine
   return { findings: r.findings, coverage: r.coverage };
 }
 
-export async function reviewPaths(root: string, filter?: string, engines?: EngineId[]): Promise<ReviewResult> {
-  const r = await scan({ root: real(root), filter: filter || undefined, engines });
-  return { findings: r.findings, coverage: r.coverage };
+export const MAX_REVIEW_PATHS = 200;
+
+/**
+ * Review the whole workspace, the files whose path contains `filter`, or an
+ * explicit list of files (`paths`, each sandboxed like review_file).
+ */
+export async function reviewPaths(root: string, filter?: string, engines?: EngineId[], paths?: string[]): Promise<ReviewResult> {
+  if (!paths?.length) {
+    const r = await scan({ root: real(root), filter: filter || undefined, engines });
+    return { findings: r.findings, coverage: r.coverage };
+  }
+  const rootReal = real(root);
+  const files: string[] = [];
+  const refused: Finding[] = [];
+  let missing = 0;
+  for (const p of paths.slice(0, MAX_REVIEW_PATHS)) {
+    const abs = assertInsideWorkspace(rootReal, p);
+    if (isSecretPath(abs)) refused.push(secretSkipped(p));
+    else if (!existsSync(abs) || !statSync(abs).isFile()) missing++;
+    else files.push(toPosix(relative(rootReal, abs)));
+  }
+  const skipped: { count: number; reason: string }[] = [];
+  if (missing) skipped.push({ count: missing, reason: "not a file in the workspace" });
+  if (paths.length > MAX_REVIEW_PATHS) skipped.push({ count: paths.length - MAX_REVIEW_PATHS, reason: `more than ${MAX_REVIEW_PATHS} paths; send the rest in another call` });
+  const unique = [...new Set(files)];
+  if (!unique.length) return { findings: refused, coverage: [], skipped: [...skipped, { count: 0, reason: "no files to review" }] };
+  const r = await scan({ root: rootReal, files: unique, engines });
+  return { findings: [...r.findings, ...refused], coverage: r.coverage, skipped: skipped.length ? skipped : undefined };
 }
 
 /**
@@ -116,18 +141,21 @@ const SAFE_GIT = ["-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c"
 const SAFE_GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EXTERNAL_DIFF: "", GIT_PAGER: "cat" };
 
 export function changedFiles(root: string, mode: "staged" | "unstaged" | "all"): string[] {
-  const args =
-    mode === "staged"
-      ? ["diff", "--cached", "--name-only", "--diff-filter=ACMR"]
-      : mode === "unstaged"
-        ? ["diff", "--name-only", "--diff-filter=ACMR"]
-        : ["diff", "HEAD", "--name-only", "--diff-filter=ACMR"];
   const git = (a: string[]) => execFileSync("git", [...SAFE_GIT, ...a], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: SAFE_GIT_ENV });
-  const files = git([...args.slice(0, 1), "--no-ext-diff", "--no-textconv", ...args.slice(1)]).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-  if (mode === "all") {
-    // Untracked files are part of "all changes" for an agent that just wrote them.
-    files.push(...git(["ls-files", "--others", "--exclude-standard", "--full-name"]).split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+  const names = (a: string[]) => git(a).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const diff = (...extra: string[]) => names(["diff", "--no-ext-diff", "--no-textconv", ...extra, "--name-only", "--diff-filter=ACMR"]);
+  if (mode === "staged") return [...new Set(diff("--cached"))];
+  if (mode === "unstaged") return [...new Set(diff())];
+  // A repository with no commits yet has no HEAD to diff against: staged + unstaged covers the same files.
+  let hasHead = true;
+  try {
+    git(["rev-parse", "--verify", "--quiet", "HEAD"]);
+  } catch {
+    hasHead = false;
   }
+  const files = hasHead ? diff("HEAD") : [...diff("--cached"), ...diff()];
+  // Untracked files are part of "all changes" for an agent that just wrote them.
+  files.push(...names(["ls-files", "--others", "--exclude-standard", "--full-name"]));
   return [...new Set(files)];
 }
 
@@ -172,7 +200,13 @@ export async function reviewDiff(
     skipped.push({ count: files.length - take.length, reason: `diff larger than ${MAX_DIFF_FILES} files; run review_paths for the rest` });
   }
   if (!take.length) {
-    return { findings: [], coverage: [], skipped: [...skipped, { count: 0, reason: `no ${mode} changes to review` }] };
+    // Say so when the changes exist but are in a state this mode does not look at (e.g. new untracked files).
+    let hint = "";
+    if (mode !== "all" && !all.length) {
+      const other = changedFiles(rootReal, "all").length;
+      if (other) hint = `; ${other} changed or untracked file(s) are visible with mode "all"`;
+    }
+    return { findings: [], coverage: [], skipped: [...skipped, { count: 0, reason: `no ${mode} changes to review${hint}` }] };
   }
   const r = await scan({ root: rootReal, files: take, engines });
   return { findings: r.findings, coverage: r.coverage, skipped: skipped.length ? skipped : undefined };
@@ -208,7 +242,7 @@ export function toResponse(extra: Record<string, unknown>, r: ReviewResult) {
       "Local static analysis by absec; source code does not leave the machine (osv-scanner looks up dependency names and versions online unless ABSEC_OSV_OFFLINE=1).",
       notAssessed.length ? `Engines NOT assessed: ${notAssessed.join(", ")} (see coverage[].installHint).` : "",
       proofCandidates
-        ? "Findings with proof.needs_runtime_proof are suspected, not confirmed: Agent Breach plan_scan can test them on the running app with proof.plan_scan_request."
+        ? "Findings with proof.needs_runtime_proof are suspected, not confirmed: Agent Breach plan_scan can test them on the running app with proof.plan_scan_request (if plan_scan is not available, the Agent Breach server is not connected or not signed in yet)."
         : "",
     ]
       .filter(Boolean)
@@ -216,14 +250,18 @@ export function toResponse(extra: Record<string, unknown>, r: ReviewResult) {
   };
 }
 
+/**
+ * Guidance for a finding: the flagged line and the fix pattern to apply.
+ * It is not a patch (absec does not rewrite code) and never writes files.
+ */
 export function fixPreview(finding: Finding): string {
   const rule = explainRule(finding.ruleId);
   const fix = finding.fix || rule?.fix || "See rule documentation.";
+  const where = `${finding.file ?? "file"}${finding.line ? `:${finding.line}` : ""}`;
   return [
-    `--- suggested fix for ${finding.ruleId} (${finding.file ?? "file"})`,
-    `+++`,
-    `@@`,
-    `-${redactSnippet(finding.snippet) ?? finding.message}`,
-    `+# Fix: ${fix}`,
+    `suggested fix for ${finding.ruleId} (${where})`,
+    `flagged: ${redactSnippet(finding.snippet) ?? finding.message}`,
+    `fix:     ${fix}`,
+    `This is guidance, not a patch: edit the code yourself, then rescan.`,
   ].join("\n");
 }

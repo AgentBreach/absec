@@ -21,7 +21,7 @@ export function toSarif(findings: Finding[], toolName = "absec", coverage?: Engi
           driver: {
             name: toolName,
             informationUri: "https://github.com/AgentBreach/absec",
-            version: "0.2.0",
+            version: "0.2.1",
             rules: [...rulesMap.values()].map((f) => ({
               id: f.ruleId,
               name: f.title,

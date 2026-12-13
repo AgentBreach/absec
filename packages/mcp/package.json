@@ -1,6 +1,6 @@
 {
   "name": "@agentbreach/absec-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local MCP server for coding agents: secrets, dependency, SAST and proof-candidate review of diffs and files with absec (by Agent Breach)",
   "license": "Apache-2.0",
   "type": "module",
@@ -21,7 +21,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@agentbreach/absec-core": "0.2.0",
+    "@agentbreach/absec-core": "0.2.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },

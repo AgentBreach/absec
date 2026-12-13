@@ -55,7 +55,7 @@ These findings are **suspected, never confirmed**. Each carries a `proof` object
   "severity": "medium",
   "file": "src/routes/invoices.js",
   "line": 8,
-  "message": "Suspected, not confirmed: GET /api/invoices/:id loads or changes a record by \"id\" with no visible ownership, tenant or permission check in the handler.",
+  "message": "Suspected, not confirmed: GET /api/invoices/:id loads a record by \"id\" with no visible ownership, tenant or permission check in the handler.",
   "proof": {
     "needs_runtime_proof": true,
     "class": "bola",

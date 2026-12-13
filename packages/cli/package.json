@@ -1,6 +1,6 @@
 {
   "name": "@agentbreach/absec",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "absec CLI: local code security checks (secrets, dependencies, SAST, proof candidates), headers, OpenAPI, baselines, SARIF (by Agent Breach)",
   "license": "Apache-2.0",
   "type": "module",
@@ -19,7 +19,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@agentbreach/absec-core": "0.2.0"
+    "@agentbreach/absec-core": "0.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
